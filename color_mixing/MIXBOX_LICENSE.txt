@@ -1,0 +1,3 @@
+Mixbox (https://github.com/scrtwpns/mixbox) © Secret Weapons
+Licensed under CC BY-NC 4.0 — non-commercial use.
+Used in this non-commercial educational game for realistic pigment mixing.

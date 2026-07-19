@@ -55,6 +55,11 @@
 
             <!-- 实验区域（加色/减色/自由混合） -->
             <section class="lab-section" id="lab-section">
+                <!-- 互动演示舞台：手电筒 / 颜料 -->
+                <div class="demo-stage" id="demo-stage">
+                    <canvas id="mix-canvas" width="680" height="380"></canvas>
+                    <p class="demo-hint" id="demo-hint">🔦 拖动光斑，让它们叠在一起看看会变成什么颜色！</p>
+                </div>
                 <div class="lab-container">
                     <!-- 颜色选择器 -->
                     <div class="color-controls" id="standard-controls">
@@ -170,8 +175,9 @@
                             <div class="blend-mode-selector">
                                 <span>混合模式：</span>
                                 <select id="blend-mode-select" class="blend-select">
-                                    <option value="average">平均混合</option>
-                                    <option value="weighted">按权重混合</option>
+                                    <option value="paint" selected>真实颜料混合（推荐 · 蓝+黄=绿）</option>
+                                    <option value="light">光的混合（滤色 · 越加越亮）</option>
+                                    <option value="average">简单平均</option>
                                     <option value="multiply">正片叠底（变暗）</option>
                                     <option value="screen">滤色（变亮）</option>
                                     <option value="overlay">叠加</option>
@@ -280,12 +286,14 @@
         <!-- 页脚 -->
         <footer class="footer">
             <p>🌟 继续探索，小小科学家！🌟</p>
+            <p class="footer-credit">真实颜料混合由 <a href="https://scrtwpns.com/mixbox/" target="_blank" rel="noopener">Mixbox</a> 提供（CC BY-NC 4.0，非商业使用）</p>
         </footer>
     </div>
 
     <!-- 庆祝彩花容器 -->
     <div class="confetti-container" id="confetti-container"></div>
 
+    <script src="mixbox.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

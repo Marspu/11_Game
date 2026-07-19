@@ -96,6 +96,32 @@
 
 /* ----------- 实验区域 ----------- */
 .lab-section { margin: 24px 0; }
+
+/* 互动演示舞台(手电筒/颜料) */
+.demo-stage {
+    background: var(--bg-card);
+    border: 2px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: 16px 16px 10px;
+    box-shadow: var(--shadow-md);
+    margin-bottom: 20px;
+}
+#mix-canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 16px;
+    cursor: grab;
+    touch-action: none;
+}
+#mix-canvas:active { cursor: grabbing; }
+.demo-hint {
+    text-align: center;
+    color: var(--text-2);
+    font-size: 0.92rem;
+    margin: 10px 0 4px;
+}
+
 .lab-container {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -796,3 +822,12 @@
     .color-slider-group { grid-template-columns: 90px 1fr 50px; gap: 10px; }
     .channel-row { grid-template-columns: 90px 1fr 50px; gap: 10px; }
 }
+
+/* 页脚版权小字 */
+.footer-credit {
+    margin-top: 8px;
+    font-size: 0.75rem;
+    font-weight: 400;
+    opacity: 0.75;
+}
+.footer-credit a { color: var(--text-2); }

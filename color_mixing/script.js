@@ -24,7 +24,7 @@ const state = {
         ratioA: 50,
         ratioB: 50,
         ratioC: 0,
-        blendMode: 'average'
+        blendMode: 'paint'
     },
     quiz: {
         currentQuestion: 0,
@@ -99,7 +99,7 @@ const customPresets = [
         ratioA: 40, ratioB: 40, ratioC: 20 
     },
     { 
-        name: '红 + 黄 + 蓝 = 深灰', 
+        name: '红 + 黄 + 蓝 = 棕色',
         colorA: '#ff0000', colorB: '#ffff00', colorC: '#0000ff',
         ratioA: 33, ratioB: 34, ratioC: 33 
     }
@@ -215,7 +215,7 @@ const customKnowledge = [
     {
         icon: '🔄',
         title: '混合模式',
-        content: '不同的混合模式会产生不同效果：平均混合是简单混合，正片叠底会变暗，滤色会变亮，叠加会增强对比。'
+        content: '"真实颜料混合"用的是真正的颜料光学模型（Mixbox），蓝 + 黄 = 绿，和美术课上调颜料一模一样；"光的混合"则模拟光越加越亮的效果。'
     },
     {
         icon: '🌈',
@@ -712,8 +712,38 @@ function blendThreeColors(colorA, colorB, colorC, ratioA, ratioB, ratioC, blendM
     const normC = ratioC / totalRatio;
     
     let r, g, b;
-    
+
     switch (blendMode) {
+        case 'paint': {
+            // 真实颜料混合：Mixbox（Kubelka-Munk 颜料光学模型）
+            // 在潜空间按权重插值，蓝 + 黄 = 绿，和真的调颜料一样！
+            if (window.mixbox) {
+                const zA = mixbox.rgbToLatent([rgbA.r, rgbA.g, rgbA.b]);
+                const zB = mixbox.rgbToLatent([rgbB.r, rgbB.g, rgbB.b]);
+                const zC = mixbox.rgbToLatent([rgbC.r, rgbC.g, rgbC.b]);
+                const z = zA.map((v, i) => v * normA + zB[i] * normB + zC[i] * normC);
+                const rgb = mixbox.latentToRgb(z);
+                r = rgb[0]; g = rgb[1]; b = rgb[2];
+            } else {
+                // mixbox 未加载时退回平均混合
+                r = rgbA.r * normA + rgbB.r * normB + rgbC.r * normC;
+                g = rgbA.g * normA + rgbB.g * normB + rgbC.g * normC;
+                b = rgbA.b * normA + rgbB.b * normB + rgbC.b * normC;
+            }
+            break;
+        }
+
+        case 'light': {
+            // 光的混合：先按权重调暗每束光，再滤色叠加（物理上的光强叠加近似）
+            const la = [rgbA.r * normA, rgbA.g * normA, rgbA.b * normA];
+            const lb = [rgbB.r * normB, rgbB.g * normB, rgbB.b * normB];
+            const lc = [rgbC.r * normC, rgbC.g * normC, rgbC.b * normC];
+            r = 255 - (255 - la[0]) * (255 - lb[0]) * (255 - lc[0]) / (255 * 255);
+            g = 255 - (255 - la[1]) * (255 - lb[1]) * (255 - lc[1]) / (255 * 255);
+            b = 255 - (255 - la[2]) * (255 - lb[2]) * (255 - lc[2]) / (255 * 255);
+            break;
+        }
+
         case 'average':
             // 简单平均混合（按权重）
             r = rgbA.r * normA + rgbB.r * normB + rgbC.r * normC;
@@ -795,7 +825,9 @@ function updateCustomDisplay() {
     
     // 更新公式显示
     const modeNames = {
-        average: '平均混合',
+        paint: '真实颜料混合',
+        light: '光的混合',
+        average: '简单平均',
         weighted: '权重混合',
         multiply: '正片叠底',
         screen: '滤色',
@@ -923,6 +955,7 @@ function describeColor(r, g, b) {
 
 // ==================== 更新显示 ====================
 function updateDisplay() {
+    renderDemo();
     if (state.currentMode === 'custom') {
         updateCustomDisplay();
         return;
@@ -1547,7 +1580,9 @@ updateCustomDisplay = function() {
     
     // 更新公式显示
     const modeNames = {
-        average: '平均混合',
+        paint: '真实颜料混合',
+        light: '光的混合',
+        average: '简单平均',
         weighted: '权重混合',
         multiply: '正片叠底',
         screen: '滤色',
@@ -1929,6 +1964,136 @@ document.addEventListener('DOMContentLoaded', () => {
     loadChallengeProgress();
     setupChallengeBindings();
 });
+
+// ==================== 互动演示舞台：手电筒 / 颜料 ====================
+const demoCanvas = document.getElementById('mix-canvas');
+const demoStage = document.getElementById('demo-stage');
+const demoHint = document.getElementById('demo-hint');
+const DEMO_R = 118;
+
+const demoState = {
+    dragging: -1,
+    // 归一化坐标(0~1)，三个光斑/颜料团初始摆成三角形
+    spots: {
+        additive: [{ x: 0.38, y: 0.40 }, { x: 0.62, y: 0.40 }, { x: 0.50, y: 0.66 }],
+        subtractive: [{ x: 0.38, y: 0.40 }, { x: 0.62, y: 0.40 }, { x: 0.50, y: 0.66 }]
+    }
+};
+
+function renderDemo() {
+    if (!demoCanvas || !demoStage) return;
+    const mode = state.currentMode;
+    const show = mode === 'additive' || mode === 'subtractive';
+    demoStage.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const isAdd = mode === 'additive';
+    demoHint.textContent = isAdd
+        ? '🔦 拖动三束手电筒的光斑，光叠在一起会越来越亮！'
+        : '🖌️ 拖动三团颜料，颜料叠在一起会"吃掉"更多的光！';
+
+    const ctx = demoCanvas.getContext('2d');
+    const W = demoCanvas.width, H = demoCanvas.height;
+    const spots = demoState.spots[mode];
+    const vals = isAdd ? state.colors.additive : state.colors.subtractive;
+
+    // 背景：黑墙 / 白纸
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setLineDash([]);
+    ctx.fillStyle = isAdd ? '#04060d' : '#fbf8ef';
+    ctx.fillRect(0, 0, W, H);
+
+    const defs = isAdd
+        ? [['red', [255, 45, 45], '红光'], ['green', [45, 255, 90], '绿光'], ['blue', [70, 95, 255], '蓝光']]
+        : [['cyan', [0, 255, 255], '青'], ['magenta', [255, 0, 255], '品红'], ['yellow', [255, 240, 0], '黄']];
+
+    // 光斑叠加(lighter=光强相加) / 颜料叠加(multiply=吸收光)
+    ctx.globalCompositeOperation = isAdd ? 'lighter' : 'multiply';
+    defs.forEach(([key, c], i) => {
+        const v = vals[key] / 100;
+        if (v <= 0) return;
+        const x = spots[i].x * W, y = spots[i].y * H;
+        const g = ctx.createRadialGradient(x, y, DEMO_R * 0.12, x, y, DEMO_R);
+        const rgb = c.join(',');
+        if (isAdd) {
+            g.addColorStop(0, `rgba(${rgb},${0.95 * v})`);
+            g.addColorStop(0.72, `rgba(${rgb},${0.55 * v})`);
+            g.addColorStop(1, `rgba(${rgb},0)`);
+        } else {
+            g.addColorStop(0, `rgba(${rgb},${0.92 * v})`);
+            g.addColorStop(0.85, `rgba(${rgb},${0.88 * v})`);
+            g.addColorStop(1, `rgba(${rgb},0)`);
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, DEMO_R, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // 把手：虚线圆 + 标签(值为 0 时提示去拉滑块)
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = '15px "Noto Sans SC", sans-serif';
+    ctx.textAlign = 'center';
+    defs.forEach(([key, c, label], i) => {
+        const v = vals[key] / 100;
+        const x = spots[i].x * W, y = spots[i].y * H;
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = isAdd
+            ? `rgba(255,255,255,${v > 0 ? 0.28 : 0.5})`
+            : `rgba(60,50,40,${v > 0 ? 0.22 : 0.45})`;
+        ctx.beginPath();
+        ctx.arc(x, y, DEMO_R, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = isAdd ? 'rgba(255,255,255,0.85)' : 'rgba(60,50,40,0.85)';
+        const tag = (isAdd ? '🔦 ' : '🖌️ ') + label + (v > 0 ? '' : '(拉滑块点亮)');
+        ctx.fillText(tag, x, y - DEMO_R - 8 < 14 ? y + DEMO_R + 20 : y - DEMO_R - 8);
+    });
+}
+
+function demoPointerPos(e) {
+    const rect = demoCanvas.getBoundingClientRect();
+    return {
+        x: (e.clientX - rect.left) / rect.width,
+        y: (e.clientY - rect.top) / rect.height
+    };
+}
+
+function setupDemoStage() {
+    if (!demoCanvas) return;
+    demoCanvas.addEventListener('pointerdown', e => {
+        const mode = state.currentMode;
+        if (mode !== 'additive' && mode !== 'subtractive') return;
+        const p = demoPointerPos(e);
+        const spots = demoState.spots[mode];
+        const W = demoCanvas.width, H = demoCanvas.height;
+        let best = -1, bestD = Infinity;
+        spots.forEach((s, i) => {
+            const dx = (p.x - s.x) * W, dy = (p.y - s.y) * H;
+            const d = Math.hypot(dx, dy);
+            if (d < DEMO_R && d < bestD) { best = i; bestD = d; }
+        });
+        if (best >= 0) {
+            demoState.dragging = best;
+            demoCanvas.setPointerCapture(e.pointerId);
+        }
+    });
+    demoCanvas.addEventListener('pointermove', e => {
+        if (demoState.dragging < 0) return;
+        const mode = state.currentMode;
+        const p = demoPointerPos(e);
+        const s = demoState.spots[mode][demoState.dragging];
+        s.x = Math.min(0.95, Math.max(0.05, p.x));
+        s.y = Math.min(0.92, Math.max(0.08, p.y));
+        renderDemo();
+    });
+    const stop = () => { demoState.dragging = -1; };
+    demoCanvas.addEventListener('pointerup', stop);
+    demoCanvas.addEventListener('pointercancel', stop);
+}
+
+document.addEventListener('DOMContentLoaded', setupDemoStage);
 
 // ==================== 启动应用 ====================
 document.addEventListener('DOMContentLoaded', init);

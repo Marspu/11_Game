@@ -235,7 +235,7 @@ earthScene.add(new THREE.AmbientLight(0x334066, 0.55)); // 地照(地球反射�
 /* ---------- 太空视角 ---------- */
 const spaceScene = new THREE.Scene();
 const spaceCam = new THREE.PerspectiveCamera(50, 1, 0.1, 1200);
-spaceCam.position.set(4.5, 9, 12);
+spaceCam.position.set(-6, 15, 23);                      // 从侧后上方看,太阳在画面右侧
 makeStars(spaceScene, 420, 2200);
 
 const SUN_DIR = new THREE.Vector3(1, 0, 0);             // 太空视角中太阳固定在 +x
@@ -269,18 +269,79 @@ spaceScene.add(orbitPlane);
     orbitPlane.add(line);
 }
 
-// 太阳(光源 + 光晕)
+// ---------- 太阳:本体 + 光晕 + 标签 ----------
+const SUN_X = 26;                                       // 太阳在画面里的位置(真实距离远得多,这里示意)
 const sunLight2 = new THREE.DirectionalLight(0xfff6e8, 3.2);
 sunLight2.position.copy(SUN_DIR).multiplyScalar(60);
 spaceScene.add(sunLight2);
 spaceScene.add(new THREE.AmbientLight(0x28304a, 0.6));
-const sunSprite = glowSprite('rgba(255,252,240,1)', 'rgba(255,214,120,0.55)', 26);
-sunSprite.position.copy(SUN_DIR).multiplyScalar(60);
+
+const sunBody = new THREE.Mesh(
+    new THREE.SphereGeometry(1.9, 48, 48),
+    new THREE.MeshBasicMaterial({ color: 0xfff3d0 })
+);
+sunBody.position.set(SUN_X, 0, 0);
+spaceScene.add(sunBody);
+const sunSprite = glowSprite('rgba(255,250,230,0.95)', 'rgba(255,196,90,0.5)', 15);
+sunSprite.position.set(SUN_X, 0, 0);
 spaceScene.add(sunSprite);
-const sunLabel = textSprite('☀ 太阳在这边', '#EFC878');
-sunLabel.position.set(38, 4.5, 0);
-sunLabel.scale.set(7.5, 2.8, 1);
+const sunLabel = textSprite('☀ 太阳', '#EFC878');
+sunLabel.position.set(SUN_X, 3.6, 0);
+sunLabel.scale.set(4.2, 1.6, 1);
 spaceScene.add(sunLabel);
+
+// ---------- 阳光光路:平行光线 + 箭头 + 流动光子 ----------
+const rayMat = new THREE.LineBasicMaterial({ color: 0xefc878, transparent: true, opacity: 0.3 });
+const arrowConeGeo = new THREE.ConeGeometry(0.22, 0.7, 12);
+const arrowMat = new THREE.MeshBasicMaterial({ color: 0xefc878, transparent: true, opacity: 0.75 });
+for (const z of [-7.6, -3.8, 3.8, 7.6]) {               // 平行光:太阳光到达地月系时近乎平行
+    const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(SUN_X - 3, 0, z), new THREE.Vector3(2.2, 0, z)]),
+        rayMat
+    );
+    spaceScene.add(line);
+    const cone = new THREE.Mesh(arrowConeGeo, arrowMat);
+    cone.position.set(2.2, 0, z);
+    cone.rotation.z = Math.PI / 2;                      // 指向 -x(照向地月系)
+    spaceScene.add(cone);
+}
+const rayLabel = textSprite('阳 光', '#EFC878');
+rayLabel.position.set(13, 1.4, -7.6);
+rayLabel.scale.set(3.2, 1.2, 1);
+spaceScene.add(rayLabel);
+
+// 光子:太阳 → 月球 → 反射向地球(我们看到的月光),太阳 → 地球(白天)
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const photons = [];
+if (!REDUCED_MOTION) {
+    const mk = () => {
+        const s = glowSprite('rgba(255,255,255,1)', 'rgba(255,214,120,0.9)', 0.9);
+        spaceScene.add(s);
+        return s;
+    };
+    for (let i = 0; i < 4; i++) photons.push({ sp: mk(), off: i / 4, kind: 'moon' });
+    for (let i = 0; i < 2; i++) photons.push({ sp: mk(), off: i / 2, kind: 'earth' });
+}
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
+function updatePhotons(nowSec, moonWp) {
+    for (const p of photons) {
+        const t = (nowSec * 0.22 + p.off) % 1;
+        if (p.kind === 'earth') {
+            // 直射地球:太阳 → 地球表面
+            _v1.set(SUN_X - 3, 0, 0.9);
+            _v2.set(1.5, 0, 0.5);
+            p.sp.position.lerpVectors(_v1, _v2, t);
+        } else if (t < 0.62) {
+            // 第一程:太阳来的平行光 → 月球
+            _v1.set(SUN_X - 3, moonWp.y, moonWp.z);
+            p.sp.position.lerpVectors(_v1, moonWp, t / 0.62);
+        } else {
+            // 第二程:月球反射 → 地球(这就是我们看到的月光)
+            _v2.copy(moonWp).multiplyScalar(1.55 / Math.max(1e-6, moonWp.length())); // 地球表面
+            p.sp.position.lerpVectors(moonWp, _v2, (t - 0.62) / 0.38);
+        }
+    }
+}
 
 const earthLabel = textSprite('地球');
 earthLabel.position.set(0, 2.5, 0);
@@ -297,7 +358,8 @@ const controls = new OrbitControls(spaceCam, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.minDistance = 4;
-controls.maxDistance = 60;
+controls.maxDistance = 70;
+controls.target.set(6, 0, 0);                           // 视线中心放在地球与太阳之间,两者都看得见
 controls.enabled = false;
 
 /* ---------- 纹理装载 ---------- */
@@ -542,6 +604,7 @@ function tick() {
         moonLabel.position.set(wp.x, wp.y + 1.15, wp.z);
         sightLine.geometry.setFromPoints([new THREE.Vector3(0, 0, 0), wp]);
         sightLine.computeLineDistances();
+        updatePhotons(now / 1000, wp);
         // 地球自转(按模拟时刻的 UTC 时角)
         const dayFrac = ((state.simTime / 86400000) % 1 + 1) % 1;
         earthMesh.rotation.y = dayFrac * Math.PI * 2;
