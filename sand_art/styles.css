@@ -289,7 +289,7 @@ select:hover, select:focus { border-color: var(--c-grape); }
     display: block;
 }
 
-#sandCanvas { cursor: crosshair; z-index: 1; }
+#sandCanvas { cursor: crosshair; z-index: 1; touch-action: none; }
 #particleCanvas { z-index: 2; pointer-events: none; }
 
 .canvas-info {

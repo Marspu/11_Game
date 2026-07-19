@@ -205,6 +205,17 @@ class PianoApp {
     initAudio() {
         if (!this.audioContext) {
             this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            // 主输出链:主音量 + 动态压缩,防止多键齐按时爆音破音
+            this.masterGain = this.audioContext.createGain();
+            this.masterGain.gain.value = 0.9;
+            this.compressor = this.audioContext.createDynamicsCompressor();
+            this.compressor.threshold.value = -18;
+            this.compressor.knee.value = 20;
+            this.compressor.ratio.value = 6;
+            this.compressor.attack.value = 0.002;
+            this.compressor.release.value = 0.18;
+            this.masterGain.connect(this.compressor);
+            this.compressor.connect(this.audioContext.destination);
         }
         if (this.audioContext.state === 'suspended') {
             this.audioContext.resume();
@@ -256,14 +267,37 @@ class PianoApp {
             whiteKeyIndex++;
         });
 
-        // 鼠标点击
-        document.querySelectorAll('.key').forEach(key => {
-            key.addEventListener('mousedown', (e) => {
-                e.preventDefault();
-                const noteName = key.dataset.note;
-                this.handleNotePress(noteName, key);
-            });
+        // 指针事件:支持鼠标、触屏、触控笔,并支持按住滑奏
+        const piano2 = document.getElementById('piano');
+        this.pointerDown = false;
+        this.lastGlideNote = null;
+
+        const noteFromPoint = (x, y) => {
+            const el = document.elementFromPoint(x, y);
+            const key = el && el.closest ? el.closest('.key') : null;
+            return key ? { note: key.dataset.note, el: key } : null;
+        };
+
+        piano2.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            this.pointerDown = true;
+            const hit = noteFromPoint(e.clientX, e.clientY);
+            if (hit) {
+                this.lastGlideNote = hit.note;
+                this.handleNotePress(hit.note, hit.el);
+            }
         });
+        piano2.addEventListener('pointermove', (e) => {
+            if (!this.pointerDown) return;
+            const hit = noteFromPoint(e.clientX, e.clientY);
+            if (hit && hit.note !== this.lastGlideNote) {
+                this.lastGlideNote = hit.note;
+                this.handleNotePress(hit.note, hit.el);
+            }
+        });
+        const endPointer = () => { this.pointerDown = false; this.lastGlideNote = null; };
+        window.addEventListener('pointerup', endPointer);
+        window.addEventListener('pointercancel', endPointer);
     }
 
     // 统一的音符按下处理
@@ -874,7 +908,7 @@ class PianoApp {
         document.getElementById('resultModal').hidden = true;
     }
 
-    // ===== 音频合成（保留原逻辑） =====
+    // ===== 音频合成:分音叠加的简易钢琴音色 =====
     playNote(noteName) {
         this.initAudio();
         if (this.activeOscillators[noteName]) this.stopNote(noteName);
@@ -886,64 +920,34 @@ class PianoApp {
         const oscillators = [];
         const gainNodes = [];
 
-        const osc1 = this.audioContext.createOscillator();
-        const gain1 = this.audioContext.createGain();
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(freq, now);
-        gain1.gain.setValueAtTime(0, now);
-        gain1.gain.linearRampToValueAtTime(this.volume * 0.5, now + 0.005);
-        gain1.gain.exponentialRampToValueAtTime(this.volume * 0.3, now + 0.05);
-        gain1.gain.exponentialRampToValueAtTime(this.volume * 0.15, now + 0.3);
-        gain1.gain.exponentialRampToValueAtTime(this.volume * 0.05, now + 1.0);
-        osc1.connect(gain1); gain1.connect(this.audioContext.destination);
-        osc1.start(now); oscillators.push(osc1); gainNodes.push(gain1);
+        // [倍频, 波形, 峰值, 各阶段衰减]
+        const partials = [
+            [1, 'sine',     0.5,  [[0.05, 0.3], [0.3, 0.15], [1.0, 0.05]]],
+            [2, 'sine',     0.25, [[0.05, 0.1], [0.5, 0.03]]],
+            [3, 'sine',     0.12, [[0.05, 0.05], [0.3, 0.01]]],
+            [4, 'sine',     0.06, [[0.05, 0.02], [0.2, 0.005]]],
+            [1, 'triangle', 0.15, [[0.1, 0.08], [0.5, 0.02]]]
+        ];
 
-        const osc2 = this.audioContext.createOscillator();
-        const gain2 = this.audioContext.createGain();
-        osc2.type = 'sine';
-        osc2.frequency.setValueAtTime(freq * 2, now);
-        gain2.gain.setValueAtTime(0, now);
-        gain2.gain.linearRampToValueAtTime(this.volume * 0.25, now + 0.005);
-        gain2.gain.exponentialRampToValueAtTime(this.volume * 0.1, now + 0.05);
-        gain2.gain.exponentialRampToValueAtTime(this.volume * 0.03, now + 0.5);
-        osc2.connect(gain2); gain2.connect(this.audioContext.destination);
-        osc2.start(now); oscillators.push(osc2); gainNodes.push(gain2);
-
-        const osc3 = this.audioContext.createOscillator();
-        const gain3 = this.audioContext.createGain();
-        osc3.type = 'sine';
-        osc3.frequency.setValueAtTime(freq * 3, now);
-        gain3.gain.setValueAtTime(0, now);
-        gain3.gain.linearRampToValueAtTime(this.volume * 0.12, now + 0.005);
-        gain3.gain.exponentialRampToValueAtTime(this.volume * 0.05, now + 0.05);
-        gain3.gain.exponentialRampToValueAtTime(this.volume * 0.01, now + 0.3);
-        osc3.connect(gain3); gain3.connect(this.audioContext.destination);
-        osc3.start(now); oscillators.push(osc3); gainNodes.push(gain3);
-
-        const osc4 = this.audioContext.createOscillator();
-        const gain4 = this.audioContext.createGain();
-        osc4.type = 'sine';
-        osc4.frequency.setValueAtTime(freq * 4, now);
-        gain4.gain.setValueAtTime(0, now);
-        gain4.gain.linearRampToValueAtTime(this.volume * 0.06, now + 0.005);
-        gain4.gain.exponentialRampToValueAtTime(this.volume * 0.02, now + 0.05);
-        gain4.gain.exponentialRampToValueAtTime(this.volume * 0.005, now + 0.2);
-        osc4.connect(gain4); gain4.connect(this.audioContext.destination);
-        osc4.start(now); oscillators.push(osc4); gainNodes.push(gain4);
-
-        const osc5 = this.audioContext.createOscillator();
-        const gain5 = this.audioContext.createGain();
-        osc5.type = 'triangle';
-        osc5.frequency.setValueAtTime(freq, now);
-        gain5.gain.setValueAtTime(0, now);
-        gain5.gain.linearRampToValueAtTime(this.volume * 0.15, now + 0.005);
-        gain5.gain.exponentialRampToValueAtTime(this.volume * 0.08, now + 0.1);
-        gain5.gain.exponentialRampToValueAtTime(this.volume * 0.02, now + 0.5);
-        osc5.connect(gain5); gain5.connect(this.audioContext.destination);
-        osc5.start(now); oscillators.push(osc5); gainNodes.push(gain5);
+        for (const [mult, type, peak, decays] of partials) {
+            const osc = this.audioContext.createOscillator();
+            const gain = this.audioContext.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq * mult, now);
+            gain.gain.setValueAtTime(0, now);
+            gain.gain.linearRampToValueAtTime(this.volume * peak, now + 0.005);
+            for (const [t, level] of decays) {
+                gain.gain.exponentialRampToValueAtTime(Math.max(this.volume * level, 0.0001), now + t);
+            }
+            osc.connect(gain);
+            gain.connect(this.masterGain);
+            osc.start(now);
+            osc.stop(now + 2.0);
+            oscillators.push(osc);
+            gainNodes.push(gain);
+        }
 
         this.activeOscillators[noteName] = { oscillators, gainNodes, stopTime: now + 2.0 };
-        oscillators.forEach(osc => osc.stop(now + 2.0));
     }
 
     stopNote(noteName) {

@@ -90,23 +90,19 @@ class SandArtApp {
         // 在粒子层上接收事件，但因为它 pointer-events:none，所以挂在背景层
         const target = this.bgCanvas;
 
-        target.addEventListener('mousedown', (e) => this.startDrawing(e));
-        target.addEventListener('mousemove', (e) => {
+        // 统一指针事件:鼠标 / 触屏 / 触控笔一套逻辑;
+        // setPointerCapture 保证手指划出画布再回来笔迹不断
+        target.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            target.setPointerCapture(e.pointerId);
+            this.startDrawing(e);
+        });
+        target.addEventListener('pointermove', (e) => {
             this.updateMousePos(e);
             this.draw(e);
         });
-        target.addEventListener('mouseup', () => this.stopDrawing());
-        target.addEventListener('mouseleave', () => this.stopDrawing());
-
-        target.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            this.startDrawing(e.touches[0]);
-        });
-        target.addEventListener('touchmove', (e) => {
-            e.preventDefault();
-            this.draw(e.touches[0]);
-        });
-        target.addEventListener('touchend', () => this.stopDrawing());
+        target.addEventListener('pointerup', () => this.stopDrawing());
+        target.addEventListener('pointercancel', () => this.stopDrawing());
 
         // 工具控制
         document.getElementById('brushSize').addEventListener('input', (e) => {
@@ -406,8 +402,12 @@ class SandArtApp {
             survivors.push(p);
         }
         this.particles = survivors;
-        document.getElementById('particleCount').textContent =
-            `活动粒子: ${this.particles.length}`;
+        // DOM 更新降频,避免每帧触发布局
+        this._countTick = (this._countTick || 0) + 1;
+        if (this._countTick % 10 === 0) {
+            document.getElementById('particleCount').textContent =
+                `活动粒子: ${this.particles.length}`;
+        }
     }
 
     bakeParticle(p, col, floor) {
@@ -512,18 +512,21 @@ class SandArtApp {
         link.click();
     }
 
-    // 导入图片后，把背景按列扫描得到大致 groundY（找每列最上方的非背景色像素）
+    // 导入图片后，把背景按列扫描得到大致 groundY（找每列最上方"不是背景色"的像素）
     recomputeGroundFromBg() {
         try {
             const img = this.bgCtx.getImageData(0, 0, this.canvasWidth, this.canvasHeight);
             const data = img.data;
+            // 背景色 RGB(整个背景层不透明,不能用 alpha 判断)
+            const num = parseInt(this.bgColor.slice(1), 16);
+            const br = num >> 16, bg = (num >> 8) & 0xFF, bb = num & 0xFF;
             for (let c = 0; c < this.cols; c++) {
                 const x = Math.min(this.canvasWidth - 1, c * this.colCellSize);
                 let topY = this.canvasHeight;
                 for (let y = 0; y < this.canvasHeight; y += 4) {
                     const idx = (y * this.canvasWidth + x) * 4;
-                    const a = data[idx + 3];
-                    if (a > 30) { topY = y; break; }
+                    const diff = Math.abs(data[idx] - br) + Math.abs(data[idx + 1] - bg) + Math.abs(data[idx + 2] - bb);
+                    if (diff > 60) { topY = y; break; }
                 }
                 this.groundY[c] = topY;
             }

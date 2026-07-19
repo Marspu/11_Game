@@ -297,6 +297,7 @@ header h1 {
     position: relative;
     height: 200px;
     min-width: 832px;
+    touch-action: none;   /* 触屏上按键/滑奏时不触发页面滚动 */
 }
 
 /* ===== 钢琴键 ===== */
@@ -305,6 +306,8 @@ header h1 {
     cursor: pointer;
     transition: transform 0.08s ease, background 0.1s ease, box-shadow 0.1s ease;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
 }
 
 .key-white {
