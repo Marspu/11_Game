@@ -9,7 +9,7 @@
 | 🎨 颜色魔法学院 | 探索颜色混合的奥秘，学习光的魔法和颜料的魔法 | [color_mixing/](color_mixing/index.html) |
 | 🎹 键盘钢琴 | 用键盘弹奏美妙的音乐，支持自由弹奏和跟随演奏 | [piano/](piano/index.html) |
 | ✨ 沙画艺术 | 小马宝莉主题沙画创作，多种沙画效果 | [sand_art/](sand_art/index.html) |
-| 🌙 月球阴晴圆缺 | 探索月相变化的奥秘，认识新月、上弦月、满月、下弦月 | [moon_phases/](moon_phases/index.html) |
+| 🌙 月球观测台 | 真实三维月相运行模型：Meeus 天文算法 + three.js，实时月龄/地月距离、时间旅行、太空视角 | [moon_phases/](moon_phases/index.html) |
 
 ## 🚀 快速开始
 
@@ -75,8 +75,10 @@ wrangler pages deploy 11_Game --project-name=11-game
 │   ├── index.html
 │   ├── styles.css
 │   └── script.js
-└── moon_phases/        # 月球阴晴圆缺
-    └── index.html
+└── moon_phases/        # 月球观测台(3D 真实月相模型)
+    ├── index.html
+    ├── styles.css
+    └── script.js
 ```
 
 ## 🌐 访问地址
@@ -110,6 +112,9 @@ wrangler pages deploy 11_Game --project-name=11-game
 - 多种沙画效果（普通、闪亮、彩虹、发光、像素、水彩）
 - 预设图案和自定义颜色
 
-### 月球阴晴圆缺
-- 互动式月相变化演示
-- 太空视角和地球视角双视图
+### 月球观测台
+- three.js 三维月球,真实 NASA 月面纹理
+- Meeus《Astronomical Algorithms》简化天文算法:任意日期的月相、月龄、照亮比、地月距离、视直径(误差分钟级)
+- 地球视角(今晚的月亮)与太空视角(日地月轨道运行,可拖动旋转)
+- 时间机器:实时/加速播放、日期跳转、一键穿越到新月/上弦/满月/下弦
+- 月相月历:每天的小月亮均由真实数据计算,支持穿越

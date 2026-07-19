@@ -3,148 +3,129 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🌙 月球漫步者 - 11_Game</title>
-    <link rel="stylesheet" href="../shared/theme.css">
+    <title>🌙 月球观测台 - 11_Game</title>
+    <meta name="description" content="真实的三维月相运行模型:实时月相、月龄、地月距离,支持时间旅行与太空视角。">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=ZCOOL+QingKe+HuangYou&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
+        }
+    }
+    </script>
 </head>
 <body>
-    <div class="stars" id="stars"></div>
-    <div class="aurora"></div>
+    <a href="../index.html" class="home-btn">← 游戏大厅</a>
 
-    <a class="home-btn" href="../index.html">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
-        返回首页
-    </a>
+    <!-- ===== 观测台(hero) ===== -->
+    <section class="observatory">
+        <canvas id="scene"></canvas>
+        <div class="canvas-loading" id="canvasLoading">正在打开天文台圆顶…</div>
 
-    <div class="container">
-        <header class="page-header">
-            <h1 class="h-display title">🌙 月球漫步者</h1>
-            <p class="subtitle">为什么我们看到的月亮有时圆，有时弯？拖动月亮，一起来探索吧！</p>
+        <!-- 视角切换 -->
+        <div class="view-toggle" role="tablist" aria-label="视角切换">
+            <button class="view-btn active" id="btnEarthView" role="tab" aria-selected="true">🌍 地球视角</button>
+            <button class="view-btn" id="btnSpaceView" role="tab" aria-selected="false">🛰️ 太空视角</button>
+        </div>
+
+        <!-- 标题与当前月相 -->
+        <header class="hero-head">
+            <h1 class="hero-title">月球观测台</h1>
+            <div class="phase-readout">
+                <span class="phase-big" id="phaseName">—</span>
+                <span class="phase-sub" id="lunarDate">—</span>
+            </div>
         </header>
 
-        <div class="main-view">
-            <!-- 太空视角 -->
-            <section class="card view-card">
-                <h2 class="h-display card-title">🚀 太空视角</h2>
-                <p class="card-hint">拖动月亮沿轨道滑动 →</p>
-                <div class="space-view" id="spaceView">
-                    <div class="sun"></div>
-                    <div class="sun-rays"></div>
-                    <div class="light-rays"></div>
-                    <div class="earth">
-                        <span class="earth-label">🌍</span>
-                    </div>
-                    <div class="moon-orbit"></div>
-                    <div class="moon" id="moon" role="slider" tabindex="0" aria-label="拖动月球切换月相">
-                        <span class="moon-label" id="moonLabel">🌕 满月</span>
-                    </div>
-                </div>
-                <p class="legend">☀️ 太阳光从左边照过来 →</p>
-            </section>
+        <!-- 数据面板 -->
+        <aside class="data-panel" id="dataPanel" aria-label="实时月球数据">
+            <div class="data-row"><span class="data-label">照亮面积</span><span class="data-value"><b id="illumPct">—</b><i>%</i></span></div>
+            <div class="data-row"><span class="data-label">月龄</span><span class="data-value"><b id="moonAge">—</b><i>天</i></span></div>
+            <div class="data-row"><span class="data-label">地月距离</span><span class="data-value"><b id="moonDist">—</b><i>km</i></span></div>
+            <div class="data-row"><span class="data-label">视直径</span><span class="data-value"><b id="moonDia">—</b><i>′</i></span></div>
+            <div class="data-row"><span class="data-label">盈亏</span><span class="data-value"><b id="waxWane">—</b></span></div>
+            <div class="space-hint" id="spaceHint" hidden>拖动旋转 · 滚轮缩放<br>月亮被太阳照亮的一半永远朝着太阳</div>
+        </aside>
 
-            <!-- 地球视角 -->
-            <section class="card view-card">
-                <h2 class="h-display card-title">👁️ 地球视角</h2>
-                <p class="card-hint">这就是我们抬头看到的样子</p>
-                <div class="earth-view">
-                    <div class="viewed-moon" id="viewedMoon"></div>
-                    <div class="phase-name" id="phaseName">🌕 满月</div>
-                </div>
-            </section>
-        </div>
-
-        <!-- 控制 + 潮汐 -->
-        <div class="controls-row">
-            <section class="card">
-                <h3 class="h-display card-title">📅 农历日期控制</h3>
-                <label class="slider-label" for="daySlider">拖动滑块改变日期</label>
-                <input type="range" id="daySlider" min="1" max="30" value="15">
-                <div class="day-display">农历 <span id="dayDisplay">十五</span></div>
-                <div class="btn-group">
-                    <button class="btn btn-grape" data-set="1">新月</button>
-                    <button class="btn btn-mint" data-set="7">上弦月</button>
-                    <button class="btn btn-sun" data-set="15">满月</button>
-                    <button class="btn btn-sky" data-set="22">下弦月</button>
-                </div>
-            </section>
-
-            <!-- 潮汐 -->
-            <section class="card tide-card">
-                <h3 class="h-display card-title">🌊 今日潮汐</h3>
-                <p class="card-hint">月亮的引力会拉动海水！</p>
-                <div class="tide-stage">
-                    <svg class="tide-svg" id="tideSvg" viewBox="0 0 400 160" preserveAspectRatio="none">
-                        <defs>
-                            <linearGradient id="tideGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#a0d8f1"/>
-                                <stop offset="100%" stop-color="#4f9bd1"/>
-                            </linearGradient>
-                            <linearGradient id="tideGrad2" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#a8e6cf"/>
-                                <stop offset="100%" stop-color="#4f9bd1"/>
-                            </linearGradient>
-                        </defs>
-                        <path id="tideWaveBack" fill="url(#tideGrad2)" opacity="0.55" d=""/>
-                        <path id="tideWaveFront" fill="url(#tideGrad)" d=""/>
-                    </svg>
-                    <div class="tide-marker" id="tideMarker">
-                        <span class="tide-arrow">⬆</span>
-                        <span class="tide-label" id="tideLabel">大潮</span>
-                    </div>
-                </div>
-                <div class="tide-meter">
-                    <span>低潮</span>
-                    <div class="tide-bar"><div class="tide-fill" id="tideFill"></div></div>
-                    <span>高潮</span>
-                </div>
-            </section>
-        </div>
-
-        <!-- 月相卡片 -->
-        <section class="card">
-            <h2 class="h-display card-title">🌓 认识不同的月相 <small class="hint-inline">点击看看小知识</small></h2>
-            <div class="phase-cards" id="phaseCards"></div>
-        </section>
-
-        <!-- 日历 -->
-        <section class="card">
-            <div class="calendar-header">
-                <button class="btn btn-secondary cal-nav" id="prevMonth">◀</button>
-                <span class="h-display" id="currentMonth"></span>
-                <button class="btn btn-secondary cal-nav" id="nextMonth">▶</button>
+        <!-- 时间机器控制台 -->
+        <div class="console" aria-label="时间控制台">
+            <div class="console-time">
+                <span class="console-date" id="simDate">—</span>
+                <button class="chip" id="btnToday">回到现在</button>
+                <label class="chip chip-input">跳到日期 <input type="date" id="datePick" aria-label="选择日期"></label>
             </div>
-            <div class="weekdays">
-                <div class="weekday">日</div><div class="weekday">一</div><div class="weekday">二</div>
-                <div class="weekday">三</div><div class="weekday">四</div><div class="weekday">五</div><div class="weekday">六</div>
+            <div class="lunation-track">
+                <span class="track-mark">🌑</span>
+                <input type="range" id="lunationSlider" min="0" max="1000" value="0" aria-label="本月相周期进度">
+                <span class="track-mark">🌑</span>
             </div>
-            <div class="calendar-grid" id="calendarGrid"></div>
-        </section>
-
-        <!-- 解释 -->
-        <section class="card explanation">
-            <h3 class="h-display card-title">💡 为什么会有阴晴圆缺？</h3>
-            <p>月亮本身<span class="highlight">不会发光</span>，我们看到的月光其实是<span class="highlight">太阳照在月球上反射的光</span>！</p>
-            <p>🌍 <strong>地球</strong>、🌙 <strong>月球</strong>和 ☀️ <strong>太阳</strong>三者的位置关系，决定了月亮的形状。</p>
-            <ul class="explain-list">
-                <li>🌑 <strong>新月（初一）</strong>：月球在地球与太阳之间，亮面背对我们。</li>
-                <li>🌓 <strong>上弦月（初七、八）</strong>：右半边亮，像字母 D。</li>
-                <li>🌕 <strong>满月（十五、十六）</strong>：地球在中间，整面被照亮。</li>
-                <li>🌗 <strong>下弦月（廿二、廿三）</strong>：左半边亮，像字母 C。</li>
-            </ul>
-            <p>🎯 <strong>小秘密</strong>：月球绕地球一圈大约 <span class="highlight">29.5 天</span>，所以一个月看得到一次完整的月相变化！</p>
-        </section>
-    </div>
-
-    <!-- 知识弹窗 -->
-    <div class="trivia-mask" id="triviaMask" hidden>
-        <div class="trivia-card">
-            <button class="trivia-close" id="triviaClose">×</button>
-            <div class="trivia-icon" id="triviaIcon">🌕</div>
-            <h3 class="h-display" id="triviaTitle">满月</h3>
-            <p id="triviaText">月亮最圆最亮的时候！</p>
+            <div class="console-actions">
+                <div class="speed-group" role="group" aria-label="播放速度">
+                    <button class="chip speed" data-speed="0" id="speedPause">⏸ 暂停</button>
+                    <button class="chip speed active" data-speed="1">▶ 实时</button>
+                    <button class="chip speed" data-speed="3600">1秒=1小时</button>
+                    <button class="chip speed" data-speed="21600">1秒=6小时</button>
+                    <button class="chip speed" data-speed="86400">1秒=1天</button>
+                </div>
+                <div class="jump-group" role="group" aria-label="跳到下一个月相">
+                    <button class="chip jump" data-phase="0">下个新月 🌑</button>
+                    <button class="chip jump" data-phase="90">上弦月 🌓</button>
+                    <button class="chip jump" data-phase="180">满月 🌕</button>
+                    <button class="chip jump" data-phase="270">下弦月 🌗</button>
+                </div>
+            </div>
         </div>
-    </div>
 
-    <script src="script.js"></script>
+        <div class="scroll-cue" aria-hidden="true">▼ 往下看:月相是怎么来的</div>
+    </section>
+
+    <!-- ===== 八个月相 ===== -->
+    <section class="section">
+        <h2 class="section-title">一个月里的八张月亮的脸</h2>
+        <p class="section-desc">点击任意一张卡片,观测台会带你穿越到最近的那一天。</p>
+        <div class="phase-cards" id="phaseCards"></div>
+    </section>
+
+    <!-- ===== 原理 ===== -->
+    <section class="section">
+        <h2 class="section-title">为什么月亮会阴晴圆缺?</h2>
+        <div class="explain-grid">
+            <div class="explain-card">
+                <div class="explain-num">壹</div>
+                <h3>月亮自己不发光</h3>
+                <p>我们看到的月光,其实是月亮反射的太阳光。任何时刻,月球都有一半被太阳照亮——就像手电筒照着一个球。</p>
+            </div>
+            <div class="explain-card">
+                <div class="explain-num">贰</div>
+                <h3>月亮绕着地球转</h3>
+                <p>月球绕地球一圈约 29.53 天。它转到不同位置时,我们从地球望过去,看到"被照亮的那一半"的角度就不一样。</p>
+            </div>
+            <div class="explain-card">
+                <div class="explain-num">叁</div>
+                <h3>看到多少亮面,就是什么月相</h3>
+                <p>月亮在太阳和地球中间时,亮面背对我们,是新月;转到地球另一侧时,亮面正对我们,就是满月。切换上面的"太空视角"就能亲眼看到!</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===== 本月月历 ===== -->
+    <section class="section">
+        <h2 class="section-title">月相月历</h2>
+        <p class="section-desc">每一天的小月亮都是用真实天文数据算出来的,点一下就能穿越过去。</p>
+        <div class="cal-head">
+            <button class="chip" id="calPrev">← 上个月</button>
+            <span class="cal-title" id="calTitle">—</span>
+            <button class="chip" id="calNext">下个月 →</button>
+        </div>
+        <div class="calendar" id="calendarGrid"></div>
+    </section>
+
+    <footer class="page-foot">月面纹理:NASA / three.js · 天文算法:Jean Meeus《Astronomical Algorithms》简化模型</footer>
+
+    <script type="module" src="script.js"></script>
 </body>
 </html>

@@ -1,421 +1,614 @@
 /* ============================================================
-   月球漫步者 · 交互逻辑
+   月球观测台 — 真实月相运行模型
+   天文算法: Jean Meeus《Astronomical Algorithms》低精度级数(误差 < 0.3°)
+   渲染: three.js (地球视角 / 太空视角)
    ============================================================ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-// ---------- 月相数据 ----------
-const phaseData = [
-    { day: 1,  name: '新月',     icon: '🌑', light: 0    },
-    { day: 2,  name: '蛾眉月',   icon: '🌒', light: 0.03 },
-    { day: 3,  name: '蛾眉月',   icon: '🌒', light: 0.07 },
-    { day: 4,  name: '蛾眉月',   icon: '🌒', light: 0.13 },
-    { day: 5,  name: '蛾眉月',   icon: '🌒', light: 0.20 },
-    { day: 6,  name: '蛾眉月',   icon: '🌒', light: 0.28 },
-    { day: 7,  name: '上弦月',   icon: '🌓', light: 0.37 },
-    { day: 8,  name: '上弦月',   icon: '🌓', light: 0.47 },
-    { day: 9,  name: '盈凸月',   icon: '🌔', light: 0.57 },
-    { day: 10, name: '盈凸月',   icon: '🌔', light: 0.67 },
-    { day: 11, name: '盈凸月',   icon: '🌔', light: 0.77 },
-    { day: 12, name: '盈凸月',   icon: '🌔', light: 0.86 },
-    { day: 13, name: '盈凸月',   icon: '🌔', light: 0.94 },
-    { day: 14, name: '接近满月', icon: '🌕', light: 0.99 },
-    { day: 15, name: '满月',     icon: '🌕', light: 1    },
-    { day: 16, name: '满月',     icon: '🌕', light: 0.99 },
-    { day: 17, name: '亏凸月',   icon: '🌖', light: 0.94 },
-    { day: 18, name: '亏凸月',   icon: '🌖', light: 0.86 },
-    { day: 19, name: '亏凸月',   icon: '🌖', light: 0.77 },
-    { day: 20, name: '亏凸月',   icon: '🌖', light: 0.67 },
-    { day: 21, name: '亏凸月',   icon: '🌖', light: 0.57 },
-    { day: 22, name: '下弦月',   icon: '🌗', light: 0.47 },
-    { day: 23, name: '下弦月',   icon: '🌗', light: 0.37 },
-    { day: 24, name: '残月',     icon: '🌘', light: 0.28 },
-    { day: 25, name: '残月',     icon: '🌘', light: 0.20 },
-    { day: 26, name: '残月',     icon: '🌘', light: 0.13 },
-    { day: 27, name: '残月',     icon: '🌘', light: 0.07 },
-    { day: 28, name: '残月',     icon: '🌘', light: 0.03 },
-    { day: 29, name: '残月',     icon: '🌘', light: 0.01 },
-    { day: 30, name: '新月',     icon: '🌑', light: 0    }
-];
+/* ============================================================
+   1. 天文引擎
+   ============================================================ */
+const RAD = Math.PI / 180;
+const SYNODIC = 29.530588;              // 平均朔望月(天)
+const MEAN_DIST = 384400;               // 平均地月距离 km
+const MOON_RADIUS_KM = 1737.4;
 
-// 潮汐高度（按 8 个主相）和标签
-const tideTable = [
-    { range: [29, 2],   height: 0.95, label: '大潮', color: '#c5a3ff' }, // 新月
-    { range: [3, 6],    height: 0.55, label: '中潮', color: '#a0d8f1' }, // 蛾眉
-    { range: [7, 8],    height: 0.30, label: '小潮', color: '#a8e6cf' }, // 上弦
-    { range: [9, 13],   height: 0.55, label: '中潮', color: '#a0d8f1' }, // 盈凸
-    { range: [14, 16],  height: 0.95, label: '大潮', color: '#ffd56b' }, // 满月
-    { range: [17, 21],  height: 0.55, label: '中潮', color: '#a0d8f1' }, // 亏凸
-    { range: [22, 23],  height: 0.30, label: '小潮', color: '#a8e6cf' }, // 下弦
-    { range: [24, 28],  height: 0.55, label: '中潮', color: '#a0d8f1' }  // 残月
-];
+const norm360 = d => ((d % 360) + 360) % 360;
+const sind = d => Math.sin(d * RAD);
+const cosd = d => Math.cos(d * RAD);
 
-function getTideForDay(day) {
-    if (day <= 2 || day >= 29) return tideTable[0];
-    if (day <= 6)   return tideTable[1];
-    if (day <= 8)   return tideTable[2];
-    if (day <= 13)  return tideTable[3];
-    if (day <= 16)  return tideTable[4];
-    if (day <= 21)  return tideTable[5];
-    if (day <= 23)  return tideTable[6];
-    return tideTable[7];
+const toJulian = ms => ms / 86400000 + 2440587.5;
+
+/** 太阳几何黄经(度) */
+function sunLongitude(T) {
+    const L0 = 280.46646 + 36000.76983 * T + 0.0003032 * T * T;
+    const M = 357.52911 + 35999.05029 * T - 0.0001537 * T * T;
+    const C = (1.914602 - 0.004817 * T - 0.000014 * T * T) * sind(M)
+        + (0.019993 - 0.000101 * T) * sind(2 * M)
+        + 0.000289 * sind(3 * M);
+    return norm360(L0 + C);
 }
 
-// 月相小知识
-const triviaMap = {
-    '新月':     '看不到月亮哦！这是因为月亮和太阳在天空的同一边，黑黑的那面对着我们。这时海水会被太阳和月亮一起拉，形成大潮！',
-    '蛾眉月':   '月亮像一根弯弯的眉毛，挂在傍晚的西边天空。它会越长越胖，朝着满月前进～',
-    '上弦月':   '半个月亮挂天上！亮的部分像字母 D，傍晚就能看到，半夜就落下了。',
-    '盈凸月':   '月亮变得胖胖的，已经超过一半被照亮了，再过几天就要变满月啦！',
-    '接近满月': '差一点就是满月啦！晚上抬头看，月亮又大又亮。',
-    '满月':     '月亮最圆最亮的时候！海水会被月亮拉得高高的，叫做"大潮"。传说月圆夜还会有许多童话故事呢～',
-    '亏凸月':   '满月过后，月亮的右边开始一点点变暗，就像被慢慢咬掉一口的饼干。',
-    '下弦月':   '另一半月亮！亮的部分像字母 C，要等到半夜或凌晨才能看到。',
-    '残月':     '月亮消失前最后的样子，弯弯的，挂在凌晨的东方天空，再过几天就是新月啦。'
+/** 月球黄经/黄纬(度)与地月距离(km) — 主项级数 */
+function moonPosition(T) {
+    const Lp = 218.3164477 + 481267.88123421 * T - 0.0015786 * T * T;
+    const D = 297.8501921 + 445267.1114034 * T - 0.0018819 * T * T;
+    const M = 357.5291092 + 35999.0502909 * T;
+    const Mp = 134.9633964 + 477198.8675055 * T + 0.0087414 * T * T;
+    const F = 93.2720950 + 483202.0175233 * T - 0.0036539 * T * T;
+
+    const lon = Lp
+        + 6.288774 * sind(Mp) + 1.274027 * sind(2 * D - Mp) + 0.658314 * sind(2 * D)
+        + 0.213618 * sind(2 * Mp) - 0.185116 * sind(M) - 0.114332 * sind(2 * F)
+        + 0.058793 * sind(2 * D - 2 * Mp) + 0.057066 * sind(2 * D - M - Mp)
+        + 0.053322 * sind(2 * D + Mp) + 0.045758 * sind(2 * D - M)
+        - 0.040923 * sind(M - Mp) - 0.034720 * sind(D) - 0.030383 * sind(M + Mp);
+
+    const lat = 5.128122 * sind(F) + 0.280602 * sind(Mp + F)
+        + 0.277693 * sind(Mp - F) + 0.173237 * sind(2 * D - F);
+
+    const dist = 385000.56
+        - 20905.355 * cosd(Mp) - 3699.111 * cosd(2 * D - Mp)
+        - 2955.968 * cosd(2 * D) - 569.925 * cosd(2 * Mp);
+
+    return { lon: norm360(lon), lat, dist };
+}
+
+/** 黄道坐标 → 赤道坐标(弧度) */
+function eclToEqu(lonDeg, latDeg, T) {
+    const eps = (23.439291 - 0.0130042 * T) * RAD;
+    const lon = lonDeg * RAD, lat = latDeg * RAD;
+    const ra = Math.atan2(Math.sin(lon) * Math.cos(eps) - Math.tan(lat) * Math.sin(eps), Math.cos(lon));
+    const dec = Math.asin(Math.sin(lat) * Math.cos(eps) + Math.cos(lat) * Math.sin(eps) * Math.sin(lon));
+    return { ra, dec };
+}
+
+/** 某时刻的完整月相状态 */
+function moonState(ms) {
+    const T = (toJulian(ms) - 2451545.0) / 36525;
+    const sunLon = sunLongitude(T);
+    const moon = moonPosition(T);
+
+    // 地心角距(日月张角) ψ
+    const cosPsi = cosd(moon.lat) * cosd(moon.lon - sunLon);
+    const psi = Math.acos(Math.min(1, Math.max(-1, cosPsi))) / RAD;
+    const phaseAngle = 180 - psi;                       // 相位角 i:0=满月, 180=新月
+    const illum = (1 + cosd(phaseAngle)) / 2;           // 照亮比例
+    const elong = norm360(moon.lon - sunLon);           // 距角 0..360(0 新月,180 满月)
+    const waxing = elong < 180;
+
+    // 亮缘位置角 χ(自天球北向东量)
+    const s = eclToEqu(sunLon, 0, T);
+    const m = eclToEqu(moon.lon, moon.lat, T);
+    const dRa = s.ra - m.ra;
+    const chi = Math.atan2(
+        Math.cos(s.dec) * Math.sin(dRa),
+        Math.sin(s.dec) * Math.cos(m.dec) - Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(dRa)
+    );
+
+    // 视直径(角分)
+    const appDia = 2 * Math.asin(MOON_RADIUS_KM / moon.dist) / RAD * 60;
+
+    return { sunLon, moonLon: moon.lon, moonLat: moon.lat, dist: moon.dist, phaseAngle, illum, elong, waxing, chi, appDia };
+}
+
+const elongAt = ms => moonState(ms).elong;
+
+/** 求 from 之后(dir=+1)或之前(dir=-1)距角首次到达 targetDeg 的时刻 */
+function findPhaseTime(fromMs, targetDeg, dir = 1) {
+    const signedDiff = ms => (((elongAt(ms) - targetDeg) % 360) + 540) % 360 - 180;
+    const step = dir * 0.2 * 86400000;                  // 0.2 天步进
+    let t0 = fromMs, d0 = signedDiff(t0);
+    for (let i = 0; i < 160; i++) {
+        const t1 = t0 + step, d1 = signedDiff(t1);
+        const crossed = dir > 0 ? (d0 < 0 && d1 >= 0) : (d0 > 0 && d1 <= 0);
+        if (crossed && Math.abs(d0) < 90 && Math.abs(d1) < 90) {
+            let lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+            for (let k = 0; k < 40; k++) {
+                const mid = (lo + hi) / 2;
+                (signedDiff(mid) < 0) ? lo = mid : hi = mid;
+            }
+            return (lo + hi) / 2;
+        }
+        t0 = t1; d0 = d1;
+    }
+    return fromMs + dir * targetDeg / 360 * SYNODIC * 86400000; // 兜底
+}
+
+/* ============================================================
+   2. 场景
+   ============================================================ */
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+const MOON_TEX_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/textures/planets/moon_1024.jpg';
+const EARTH_TEX_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/textures/planets/earth_atmos_2048.jpg';
+
+/** 纹理加载失败时的程序化月面(灰底 + 噪点 + 环形山) */
+function proceduralMoonTexture() {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = '#8f8f92'; g.fillRect(0, 0, 1024, 512);
+    for (let i = 0; i < 26000; i++) {
+        const v = 110 + Math.random() * 70 | 0;
+        g.fillStyle = `rgba(${v},${v},${v + 4},0.25)`;
+        g.fillRect(Math.random() * 1024, Math.random() * 512, 2, 2);
+    }
+    for (let i = 0; i < 90; i++) {                       // 环形山
+        const x = Math.random() * 1024, y = Math.random() * 512, r = 3 + Math.random() * 22;
+        const grad = g.createRadialGradient(x, y, r * 0.3, x, y, r);
+        grad.addColorStop(0, 'rgba(70,70,74,0.55)');
+        grad.addColorStop(0.75, 'rgba(120,120,124,0.15)');
+        grad.addColorStop(1, 'rgba(190,190,195,0.5)');
+        g.fillStyle = grad;
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = 0; i < 7; i++) {                        // 月海
+        const x = Math.random() * 1024, y = 120 + Math.random() * 270, r = 40 + Math.random() * 80;
+        const grad = g.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, 'rgba(78,78,86,0.5)');
+        grad.addColorStop(1, 'rgba(78,78,86,0)');
+        g.fillStyle = grad;
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+}
+
+function loadTex(url, fallback) {
+    return new Promise(resolve => {
+        texLoader.load(url,
+            t => { t.colorSpace = THREE.SRGBColorSpace; resolve(t); },
+            undefined,
+            () => resolve(fallback ? fallback() : null));
+    });
+}
+
+function makeStars(scene, radius, count) {
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+        const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2;
+        const s = Math.sqrt(1 - u * u);
+        pos[i * 3] = radius * s * Math.cos(th);
+        pos[i * 3 + 1] = radius * u;
+        pos[i * 3 + 2] = radius * s * Math.sin(th);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xdce3f2, size: radius / 260, sizeAttenuation: true, transparent: true, opacity: 0.85 });
+    const pts = new THREE.Points(geo, mat);
+    scene.add(pts);
+    return pts;
+}
+
+function textSprite(text, color = '#DCE3F2') {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 96;
+    const g = c.getContext('2d');
+    g.font = '44px "ZCOOL QingKe HuangYou","Noto Sans SC",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = 8;
+    g.fillStyle = color;
+    g.fillText(text, 128, 48);
+    const t = new THREE.CanvasTexture(c);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+    sp.scale.set(2.6, 0.975, 1);
+    return sp;
+}
+
+function glowSprite(inner, outer, size) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(128, 128, 10, 128, 128, 128);
+    grad.addColorStop(0, inner);
+    grad.addColorStop(0.35, outer);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.scale.set(size, size, 1);
+    return sp;
+}
+
+/* ---------- 地球视角 ---------- */
+const earthScene = new THREE.Scene();
+const earthCam = new THREE.PerspectiveCamera(45, 1, 0.1, 1200);
+earthCam.position.set(0, 0, 5.8);
+makeStars(earthScene, 500, 2200);
+
+const moonMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(2, 128, 128), moonMat);
+moonMesh.rotation.y = -Math.PI / 2;                     // 正面朝向镜头
+earthScene.add(moonMesh);
+
+const sunLight = new THREE.DirectionalLight(0xfff6e8, 3.0);
+earthScene.add(sunLight);
+earthScene.add(new THREE.AmbientLight(0x334066, 0.55)); // 地照(地球反射给月亮的微光)
+
+/* ---------- 太空视角 ---------- */
+const spaceScene = new THREE.Scene();
+const spaceCam = new THREE.PerspectiveCamera(50, 1, 0.1, 1200);
+spaceCam.position.set(4.5, 9, 12);
+makeStars(spaceScene, 420, 2200);
+
+const SUN_DIR = new THREE.Vector3(1, 0, 0);             // 太空视角中太阳固定在 +x
+const ORBIT_R = 6.8;
+
+const earthMat = new THREE.MeshStandardMaterial({ color: 0x5b7fbf, roughness: 0.85 });
+const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(1.35, 96, 96), earthMat);
+const earthTilt = new THREE.Group();
+earthTilt.rotation.z = -23.4 * RAD;
+earthTilt.add(earthMesh);
+spaceScene.add(earthTilt);
+
+const moonMat2 = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+const moonMesh2 = new THREE.Mesh(new THREE.SphereGeometry(0.55, 64, 64), moonMat2);
+const orbitPlane = new THREE.Group();
+orbitPlane.rotation.x = 5.14 * RAD;                     // 白道对黄道的倾角
+orbitPlane.add(moonMesh2);
+spaceScene.add(orbitPlane);
+
+// 轨道线
+{
+    const pts = [];
+    for (let i = 0; i <= 128; i++) {
+        const a = i / 128 * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * ORBIT_R, 0, Math.sin(a) * ORBIT_R));
+    }
+    const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: 0x8c96b0, transparent: true, opacity: 0.35 })
+    );
+    orbitPlane.add(line);
+}
+
+// 太阳(光源 + 光晕)
+const sunLight2 = new THREE.DirectionalLight(0xfff6e8, 3.2);
+sunLight2.position.copy(SUN_DIR).multiplyScalar(60);
+spaceScene.add(sunLight2);
+spaceScene.add(new THREE.AmbientLight(0x28304a, 0.6));
+const sunSprite = glowSprite('rgba(255,252,240,1)', 'rgba(255,214,120,0.55)', 26);
+sunSprite.position.copy(SUN_DIR).multiplyScalar(60);
+spaceScene.add(sunSprite);
+const sunLabel = textSprite('☀ 太阳在这边', '#EFC878');
+sunLabel.position.set(38, 4.5, 0);
+sunLabel.scale.set(7.5, 2.8, 1);
+spaceScene.add(sunLabel);
+
+const earthLabel = textSprite('地球');
+earthLabel.position.set(0, 2.5, 0);
+spaceScene.add(earthLabel);
+const moonLabel = textSprite('月球');
+spaceScene.add(moonLabel);
+
+// 地月视线(虚线)
+const sightGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(ORBIT_R, 0, 0)]);
+const sightLine = new THREE.Line(sightGeo, new THREE.LineDashedMaterial({ color: 0xefc878, dashSize: 0.35, gapSize: 0.22, transparent: true, opacity: 0.6 }));
+spaceScene.add(sightLine);
+
+const controls = new OrbitControls(spaceCam, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 4;
+controls.maxDistance = 60;
+controls.enabled = false;
+
+/* ---------- 纹理装载 ---------- */
+const loadingEl = document.getElementById('canvasLoading');
+Promise.all([
+    loadTex(MOON_TEX_URL, proceduralMoonTexture),
+    loadTex(EARTH_TEX_URL, null)
+]).then(([moonTex, earthTex]) => {
+    moonMat.map = moonTex;
+    moonMat.bumpMap = moonTex;
+    moonMat.bumpScale = 0.035;
+    moonMat.color.set(0xffffff);
+    moonMat.needsUpdate = true;
+    moonMat2.map = moonTex;
+    moonMat2.bumpMap = moonTex;
+    moonMat2.bumpScale = 0.02;
+    moonMat2.needsUpdate = true;
+    if (earthTex) { earthMat.map = earthTex; earthMat.color.set(0xffffff); earthMat.needsUpdate = true; }
+    loadingEl.classList.add('done');
+});
+setTimeout(() => loadingEl.classList.add('done'), 8000);
+
+/* ============================================================
+   3. 时间引擎与状态
+   ============================================================ */
+const state = {
+    simTime: Date.now(),        // 模拟时刻(ms)
+    speed: 1,                   // 模拟秒 / 真实秒
+    view: 'earth',              // earth | space
+    lastNew: 0,                 // 本次朔望月起点
+    nextNew: 0,
+    dragging: false
 };
 
-// ---------- 状态 ----------
-let currentDay = 15;
-let currentDate = new Date();
-let selectedLunarDay = 15;
+function refreshLunation() {
+    if (state.simTime > state.lastNew && state.simTime < state.nextNew) return;
+    state.lastNew = findPhaseTime(state.simTime, 0, -1);
+    state.nextNew = findPhaseTime(state.lastNew + 86400000, 0, +1);
+}
 
-// ---------- DOM ----------
-const moonEl = document.getElementById('moon');
-const moonLabel = document.getElementById('moonLabel');
-const spaceView = document.getElementById('spaceView');
-const viewedMoon = document.getElementById('viewedMoon');
-const phaseNameEl = document.getElementById('phaseName');
-const dayDisplayEl = document.getElementById('dayDisplay');
-const daySlider = document.getElementById('daySlider');
-const tideMarker = document.getElementById('tideMarker');
-const tideLabelEl = document.getElementById('tideLabel');
-const tideFill = document.getElementById('tideFill');
-const tideWaveFront = document.getElementById('tideWaveFront');
-const tideWaveBack = document.getElementById('tideWaveBack');
+/* ============================================================
+   4. UI
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const PHASES = [
+    { deg: 0, name: '新月', emoji: '🌑', days: '初一', desc: '月亮站在太阳和地球中间,亮面完全背对我们' },
+    { deg: 45, name: '娥眉月', emoji: '🌒', days: '初三 ~ 初六', desc: '傍晚西边天空一弯细细的金钩' },
+    { deg: 90, name: '上弦月', emoji: '🌓', days: '初七、初八', desc: '右半边亮,黄昏时挂在头顶' },
+    { deg: 135, name: '盈凸月', emoji: '🌔', days: '十一 ~ 十三', desc: '一天比一天胖,快要变圆啦' },
+    { deg: 180, name: '满月', emoji: '🌕', days: '十五、十六', desc: '亮面正对地球,整夜可见的大圆盘' },
+    { deg: 225, name: '亏凸月', emoji: '🌖', days: '十八 ~ 二十', desc: '慢慢消瘦,升起的时间越来越晚' },
+    { deg: 270, name: '下弦月', emoji: '🌗', days: '廿二、廿三', desc: '左半边亮,后半夜才升起来' },
+    { deg: 315, name: '残月', emoji: '🌘', days: '廿五 ~ 廿八', desc: '黎明前东方最后一弯月牙' }
+];
 
-// ---------- 星空 ----------
-function createStars() {
-    const c = document.getElementById('stars');
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < 180; i++) {
-        const s = document.createElement('span');
-        const size = Math.random() * 2.5 + 0.5;
-        s.style.width = size + 'px';
-        s.style.height = size + 'px';
-        s.style.left = Math.random() * 100 + '%';
-        s.style.top = Math.random() * 100 + '%';
-        s.style.opacity = Math.random() * 0.8 + 0.2;
-        s.style.animationDelay = (Math.random() * 3) + 's';
-        s.style.animationDuration = (Math.random() * 3 + 2) + 's';
-        frag.appendChild(s);
+function phaseOf(elong) {
+    const idx = Math.round(elong / 45) % 8;
+    return PHASES[idx];
+}
+
+function lunarDayName(age) {
+    const d = Math.min(30, Math.floor(age) + 1);
+    const digits = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    if (d <= 10) return '初' + digits[d];
+    if (d < 20) return '十' + digits[d - 10];
+    if (d === 20) return '二十';
+    if (d < 30) return '廿' + digits[d - 20];
+    return '三十';
+}
+
+/** 数值生成月相 SVG(k=照亮比, waxing=盈) */
+function svgMoon(k, waxing, size) {
+    const r = size / 2 - 1, c = size / 2, n = 40;
+    const lit = waxing ? 1 : -1;                        // 盈月右亮,亏月左亮
+    let pts = [];
+    for (let i = 0; i <= n; i++) {                      // 亮缘(外圈)
+        const a = -Math.PI / 2 + (i / n) * Math.PI;
+        pts.push([c + lit * r * Math.cos(a), c + r * Math.sin(a)]);
     }
-    c.appendChild(frag);
+    const term = 2 * k - 1;
+    for (let i = n; i >= 0; i--) {                      // 明暗界线
+        const a = -Math.PI / 2 + (i / n) * Math.PI;
+        pts.push([c + lit * term * r * Math.cos(a), c + r * Math.sin(a)]);
+    }
+    const path = 'M' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L') + 'Z';
+    return `<svg viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="${c}" cy="${c}" r="${r}" fill="#1B2237" stroke="#39435F" stroke-width="1"/>
+        <path d="${path}" fill="#E8E4D8"/>
+    </svg>`;
 }
 
-// ---------- 农历显示 ----------
-const cnNum = ['一','二','三','四','五','六','七','八','九','十'];
-function getChineseDay(day) {
-    if (day === 10) return '初十';
-    if (day === 20) return '二十';
-    if (day === 30) return '三十';
-    if (day < 10)  return '初' + cnNum[day - 1];
-    if (day < 20)  return '十' + cnNum[day - 11];
-    return '二十' + cnNum[day - 21];
+/* 月相卡片 */
+function buildPhaseCards() {
+    const wrap = $('phaseCards');
+    wrap.innerHTML = PHASES.map((p, i) => {
+        const k = (1 - cosd(p.deg)) / 2;
+        return `<button class="phase-card" data-deg="${p.deg}" title="穿越到${p.name}">
+            ${svgMoon(k, p.deg <= 180, 72)}
+            <span class="p-name">${p.emoji} ${p.name}</span>
+            <span class="p-day">农历${p.days}</span>
+        </button>`;
+    }).join('');
+    wrap.querySelectorAll('.phase-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+            jumpTo(findPhaseTime(state.simTime, +btn.dataset.deg, +1));
+        });
+    });
 }
 
-// ---------- 太空视角：月球位置 ----------
-function dayToAngle(day) {
-    // day 1 = 新月（在太阳和地球之间，月亮在地球左侧/太阳侧）
-    // day 15 = 满月（在地球右侧，地球处于太阳与月球之间）
-    // 角度用从地球中心起，0°=正右(满月)，180°=正左(新月)
-    const t = (day - 1) / 29; // 0..1
-    // day1 -> 180°, day15 -> 0°/360°, day30 -> 180°（回到新月）
-    // 用 cos：day1->-1，day15->1，day30->-1
-    return 180 - t * 360; // 角度（度）
-}
+/* 月历 */
+let calCursor = new Date();
+function buildCalendar() {
+    const y = calCursor.getFullYear(), m = calCursor.getMonth();
+    $('calTitle').textContent = `${y} 年 ${m + 1} 月`;
+    const first = new Date(y, m, 1);
+    const days = new Date(y, m + 1, 0).getDate();
+    const today = new Date();
 
-function positionMoon(day) {
-    const orbitRadius = 140;
-    const rect = spaceView.getBoundingClientRect();
-    const cx = rect.width / 2;
-    const cy = rect.height / 2;
-    const angleDeg = dayToAngle(day);
-    const rad = angleDeg * Math.PI / 180;
-    const mx = cx + Math.cos(rad) * orbitRadius;
-    const my = cy - Math.sin(rad) * orbitRadius;
-    moonEl.style.left = (mx - 22) + 'px';
-    moonEl.style.top  = (my - 22) + 'px';
-}
-
-// 反向：从鼠标位置算 day
-function pointerToDay(clientX, clientY) {
-    const rect = spaceView.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = clientX - cx;
-    const dy = cy - clientY; // 翻 y
-    let angle = Math.atan2(dy, dx) * 180 / Math.PI; // -180..180，0=右
-    // 反推 day：angle = 180 - t*360 → t = (180 - angle)/360
-    let t = (180 - angle) / 360;
-    t = ((t % 1) + 1) % 1; // 归一到 0..1
-    let day = Math.round(t * 29) + 1;
-    if (day < 1) day = 1;
-    if (day > 30) day = 30;
-    return day;
-}
-
-// ---------- 月相 SVG ----------
-function createMoonSVG(illumination, waxing, size = 220) {
-    const r = size / 2;
-    const c = size / 2;
-    let svg = `<svg width="100%" height="100%" viewBox="0 0 ${size} ${size}">`;
-    // 暗部
-    svg += `<defs>
-        <radialGradient id="lit" cx="40%" cy="40%" r="65%">
-          <stop offset="0%" stop-color="#fffaf0"/>
-          <stop offset="60%" stop-color="#e8e8ec"/>
-          <stop offset="100%" stop-color="#b8b8c8"/>
-        </radialGradient>
-    </defs>`;
-    svg += `<circle cx="${c}" cy="${c}" r="${r - 1}" fill="#1a1a2e"/>`;
-
-    if (illumination >= 0.99) {
-        svg += `<circle cx="${c}" cy="${c}" r="${r - 1}" fill="url(#lit)"/>`;
-    } else if (illumination > 0.01) {
-        if (illumination <= 0.5) {
-            const sweep = illumination * 2;
-            if (waxing) {
-                svg += `<path d="M ${c} ${c - r} A ${r} ${r} 0 0 1 ${c} ${c + r} A ${r * sweep} ${r} 0 0 0 ${c} ${c - r} Z" fill="url(#lit)"/>`;
-            } else {
-                svg += `<path d="M ${c} ${c + r} A ${r} ${r} 0 0 1 ${c} ${c - r} A ${r * sweep} ${r} 0 0 0 ${c} ${c + r} Z" fill="url(#lit)"/>`;
-            }
-        } else {
-            svg += `<circle cx="${c}" cy="${c}" r="${r - 1}" fill="url(#lit)"/>`;
-            const darkR = (1 - illumination) * 2 * r;
-            const darkOffset = (1 - illumination) * r;
-            if (waxing) {
-                svg += `<ellipse cx="${c - darkOffset}" cy="${c}" rx="${darkR / 2}" ry="${r}" fill="#1a1a2e"/>`;
-            } else {
-                svg += `<ellipse cx="${c + darkOffset}" cy="${c}" rx="${darkR / 2}" ry="${r}" fill="#1a1a2e"/>`;
-            }
+    // 找出本月的四个主相事件日
+    const tags = {};
+    let t = new Date(y, m, 1).getTime() - 2 * 86400000;
+    const end = new Date(y, m + 1, 1).getTime();
+    for (const [deg, label] of [[0, '朔'], [90, '上弦'], [180, '望'], [270, '下弦']]) {
+        let tt = t;
+        for (let i = 0; i < 3; i++) {
+            tt = findPhaseTime(tt, deg, +1);
+            const d = new Date(tt);
+            if (d.getFullYear() === y && d.getMonth() === m) tags[d.getDate()] = label;
+            if (tt >= end) break;
+            tt += 86400000;
         }
     }
-    // 陨石坑
-    svg += `
-      <circle cx="${c + r * 0.2}" cy="${c - r * 0.3}" r="${r * 0.07}" fill="rgba(120,120,140,0.45)"/>
-      <circle cx="${c - r * 0.3}" cy="${c + r * 0.2}" r="${r * 0.1}"  fill="rgba(120,120,140,0.45)"/>
-      <circle cx="${c + r * 0.1}" cy="${c + r * 0.4}" r="${r * 0.06}" fill="rgba(120,120,140,0.4)"/>
-      <circle cx="${c - r * 0.15}" cy="${c - r * 0.2}" r="${r * 0.05}" fill="rgba(120,120,140,0.4)"/>
-    `;
-    svg += `</svg>`;
-    return svg;
-}
 
-// ---------- 潮汐：海浪 path ----------
-function buildWavePath(amplitude, phase, baseline, width = 400, height = 160) {
-    // amplitude 0..1（相对值）, baseline 0..1（水位高，1=高）
-    const baseY = height - baseline * (height - 20) - 10;
-    const amp = amplitude * 18;
-    let d = `M 0 ${height} L 0 ${baseY.toFixed(1)} `;
-    const steps = 20;
-    for (let i = 0; i <= steps; i++) {
-        const x = (i / steps) * width;
-        const y = baseY + Math.sin((i / steps) * Math.PI * 3 + phase) * amp;
-        d += `L ${x.toFixed(1)} ${y.toFixed(1)} `;
+    let html = ['日', '一', '二', '三', '四', '五', '六'].map(d => `<div class="cal-dow">${d}</div>`).join('');
+    html += '<div class="cal-day empty"></div>'.repeat(first.getDay());
+    for (let d = 1; d <= days; d++) {
+        const when = new Date(y, m, d, 20, 0).getTime();   // 当晚 8 点
+        const st = moonState(when);
+        const isToday = (y === today.getFullYear() && m === today.getMonth() && d === today.getDate());
+        html += `<button class="cal-day${isToday ? ' today' : ''}" data-t="${when}" title="${y}-${m + 1}-${d} 晚上的月亮">
+            <span class="d-num">${d}</span>
+            ${svgMoon(st.illum, st.waxing, 26)}
+            ${tags[d] ? `<span class="d-tag">${tags[d]}</span>` : ''}
+        </button>`;
     }
-    d += `L ${width} ${height} Z`;
-    return d;
+    $('calendarGrid').innerHTML = html;
+    $('calendarGrid').querySelectorAll('.cal-day[data-t]').forEach(btn => {
+        btn.addEventListener('click', () => jumpTo(+btn.dataset.t));
+    });
 }
 
-let waveAnimPhase = 0;
-let currentTide = tideTable[4];
-function updateTide(day) {
-    const t = getTideForDay(day);
-    currentTide = t;
-    tideLabelEl.textContent = t.label;
-    tideFill.style.width = (t.height * 100) + '%';
-    // marker 高度
-    const stageH = 160;
-    const bottom = t.height * (stageH - 30) + 6;
-    tideMarker.style.bottom = bottom + 'px';
+function jumpTo(ms) {
+    state.simTime = ms;
+    refreshLunation();
+    updateHud(true);
+    document.querySelector('.observatory').scrollIntoView({ behavior: 'smooth' });
 }
 
-function animateWaves() {
-    waveAnimPhase += 0.04;
-    const h = currentTide.height;
-    const amp = h; // 越高潮，浪越大
-    tideWaveFront.setAttribute('d', buildWavePath(amp, waveAnimPhase,        h));
-    tideWaveBack .setAttribute('d', buildWavePath(amp * 0.7, waveAnimPhase + 1.6, h * 0.92));
-    requestAnimationFrame(animateWaves);
+/* HUD 刷新 */
+const fmtDate = ms => {
+    const d = new Date(ms);
+    const wd = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())} 周${wd}`;
+};
+
+let lastHud = 0;
+function updateHud(force) {
+    const now = performance.now();
+    if (!force && now - lastHud < 200) return;
+    lastHud = now;
+
+    const st = moonState(state.simTime);
+    const age = (state.simTime - state.lastNew) / 86400000;
+    const phase = phaseOf(st.elong);
+
+    $('phaseName').textContent = `${phase.emoji} ${phase.name}`;
+    $('lunarDate').textContent = `农历(近似) ${lunarDayName(age)} · ${phase.desc}`;
+    $('illumPct').textContent = (st.illum * 100).toFixed(1);
+    $('moonAge').textContent = age.toFixed(1);
+    $('moonDist').textContent = Math.round(st.dist).toLocaleString();
+    $('moonDia').textContent = st.appDia.toFixed(1);
+    $('waxWane').textContent = st.elong < 2 || st.elong > 358 ? '朔' :
+        Math.abs(st.elong - 180) < 2 ? '望' : (st.waxing ? '盈 ↑ 变圆中' : '亏 ↓ 变瘦中');
+    $('simDate').textContent = fmtDate(state.simTime);
+
+    if (!state.dragging) {
+        const frac = (state.simTime - state.lastNew) / (state.nextNew - state.lastNew);
+        $('lunationSlider').value = Math.round(frac * 1000);
+    }
+    // 高亮当前月相卡片
+    const idx = Math.round(st.elong / 45) % 8;
+    document.querySelectorAll('.phase-card').forEach((c, i) => c.classList.toggle('current', i === idx));
+    return st;
 }
 
-// ---------- 主更新 ----------
-function updateMoonPhase(day, opts = {}) {
-    day = Math.max(1, Math.min(30, day));
-    currentDay = day;
-    const phase = phaseData[day - 1];
+/* ============================================================
+   5. 渲染循环
+   ============================================================ */
+function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== w * renderer.getPixelRatio() || canvas.height !== h * renderer.getPixelRatio()) {
+        renderer.setSize(w, h, false);
+        earthCam.aspect = w / h; earthCam.updateProjectionMatrix();
+        spaceCam.aspect = w / h; spaceCam.updateProjectionMatrix();
+    }
+}
 
-    // 太空视角：月球位置
-    if (!opts.skipMoonPos) positionMoon(day);
-    moonLabel.textContent = phase.icon + ' ' + phase.name;
+let lastFrame = performance.now();
+function tick() {
+    requestAnimationFrame(tick);
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
 
-    // 地球视角
-    const waxing = day <= 15;
-    if (phase.light <= 0.005) {
-        viewedMoon.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 220 220"><circle cx="110" cy="110" r="108" fill="#1a1a2e"/></svg>`;
+    state.simTime += dt * state.speed * 1000;
+    refreshLunation();
+    const st = updateHud(false) || moonState(state.simTime);
+
+    resize();
+
+    if (state.view === 'earth') {
+        // 光照方向:由相位角 i 与亮缘位置角 χ 决定(屏幕上方≈北,左≈东)
+        const i = st.phaseAngle * RAD;
+        const sd = new THREE.Vector3(
+            -Math.sin(st.chi) * Math.sin(i),
+            Math.cos(st.chi) * Math.sin(i),
+            Math.cos(i)
+        );
+        sunLight.position.copy(sd).multiplyScalar(20);
+        // 视直径随真实地月距离变化
+        earthCam.position.z = 5.8 * (st.dist / MEAN_DIST);
+        renderer.render(earthScene, earthCam);
     } else {
-        viewedMoon.innerHTML = createMoonSVG(phase.light, waxing, 220);
-    }
-    phaseNameEl.textContent = phase.icon + ' ' + phase.name;
-
-    // 滑块/日期
-    daySlider.value = day;
-    dayDisplayEl.textContent = getChineseDay(day);
-
-    // 潮汐
-    updateTide(day);
-
-    // 卡片高亮
-    document.querySelectorAll('.phase-card').forEach(c => {
-        c.classList.toggle('active', parseInt(c.dataset.day, 10) === phase.day);
-    });
-}
-
-// ---------- 拖拽月球 ----------
-let isDragging = false;
-function onPointerDown(e) {
-    e.preventDefault();
-    isDragging = true;
-    moonEl.classList.add('dragging');
-    document.addEventListener('pointermove', onPointerMove);
-    document.addEventListener('pointerup', onPointerUp);
-}
-function onPointerMove(e) {
-    if (!isDragging) return;
-    const day = pointerToDay(e.clientX, e.clientY);
-    updateMoonPhase(day);
-}
-function onPointerUp() {
-    isDragging = false;
-    moonEl.classList.remove('dragging');
-    document.removeEventListener('pointermove', onPointerMove);
-    document.removeEventListener('pointerup', onPointerUp);
-}
-moonEl.addEventListener('pointerdown', onPointerDown);
-moonEl.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowUp')   { updateMoonPhase(currentDay + 1); e.preventDefault(); }
-    if (e.key === 'ArrowLeft'  || e.key === 'ArrowDown') { updateMoonPhase(currentDay - 1); e.preventDefault(); }
-});
-
-// ---------- 滑块 ----------
-daySlider.addEventListener('input', (e) => {
-    updateMoonPhase(parseInt(e.target.value, 10));
-});
-
-// ---------- 快捷按钮 ----------
-document.querySelectorAll('[data-set]').forEach(btn => {
-    btn.addEventListener('click', () => updateMoonPhase(parseInt(btn.dataset.set, 10)));
-});
-
-// ---------- 月相卡片 + 小知识弹窗 ----------
-const triviaMask = document.getElementById('triviaMask');
-const triviaIcon = document.getElementById('triviaIcon');
-const triviaTitle = document.getElementById('triviaTitle');
-const triviaText = document.getElementById('triviaText');
-
-function openTrivia(name, icon) {
-    triviaIcon.textContent = icon;
-    triviaTitle.textContent = name;
-    triviaText.textContent = triviaMap[name] || '点击不同月相去发现属于它的小秘密吧～';
-    triviaMask.hidden = false;
-}
-function closeTrivia() { triviaMask.hidden = true; }
-document.getElementById('triviaClose').addEventListener('click', closeTrivia);
-triviaMask.addEventListener('click', (e) => { if (e.target === triviaMask) closeTrivia(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTrivia(); });
-
-function createPhaseCards() {
-    const phases = [
-        { day: 1,  desc: '看不到月亮' },
-        { day: 3,  desc: '像眉毛一样细' },
-        { day: 7,  desc: '右边亮，像 D' },
-        { day: 10, desc: '大部分亮了' },
-        { day: 15, desc: '圆圆的月亮' },
-        { day: 20, desc: '开始变缺了' },
-        { day: 22, desc: '左边亮，像 C' },
-        { day: 27, desc: '只剩一点点' }
-    ];
-    const container = document.getElementById('phaseCards');
-    container.innerHTML = '';
-    phases.forEach(p => {
-        const info = phaseData[p.day - 1];
-        const card = document.createElement('div');
-        card.className = 'phase-card';
-        card.dataset.day = info.day;
-        card.innerHTML = `
-            <div class="moon-mini">${createMoonSVG(info.light, p.day <= 15, 64)}</div>
-            <div class="pname">${info.icon} ${info.name}</div>
-            <div class="pdesc">${p.desc}</div>
-        `;
-        card.addEventListener('click', () => {
-            updateMoonPhase(p.day);
-            openTrivia(info.name, info.icon);
-        });
-        container.appendChild(card);
-    });
-}
-
-// ---------- 日历 ----------
-function getLunarDay(date) {
-    const knownNewMoon = new Date(2024, 0, 11);
-    const diffDays = Math.floor((date.getTime() - knownNewMoon.getTime()) / 86400000);
-    const cycle = 29.53;
-    let d = (diffDays % cycle) + 1;
-    if (d < 1) d += cycle;
-    if (d > 30) d -= 30;
-    return Math.floor(d);
-}
-const lunarMonthNames = ['正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-
-function renderCalendar() {
-    const y = currentDate.getFullYear();
-    const m = currentDate.getMonth();
-    document.getElementById('currentMonth').textContent = `${y}年 ${lunarMonthNames[m]}`;
-    const firstDay = new Date(y, m, 1).getDay();
-    const totalDays = new Date(y, m + 1, 0).getDate();
-    const grid = document.getElementById('calendarGrid');
-    grid.innerHTML = '';
-    for (let i = 0; i < firstDay; i++) grid.appendChild(document.createElement('div'));
-    for (let day = 1; day <= totalDays; day++) {
-        const cell = document.createElement('div');
-        cell.className = 'calendar-day';
-        const lunar = getLunarDay(new Date(y, m, day));
-        const ph = phaseData[lunar - 1] || phaseData[0];
-        cell.innerHTML = `<span class="date">${day}</span><span class="moon-icon">${ph.icon}</span>`;
-        if (lunar === selectedLunarDay) cell.classList.add('selected');
-        cell.addEventListener('click', () => {
-            document.querySelectorAll('.calendar-day').forEach(c => c.classList.remove('selected'));
-            cell.classList.add('selected');
-            selectedLunarDay = lunar;
-            updateMoonPhase(lunar);
-        });
-        grid.appendChild(cell);
+        // 月球在轨道上的位置:相对太阳方向的距角(从北极上方看逆时针)
+        const a = st.elong * RAD;
+        moonMesh2.position.set(Math.cos(a) * ORBIT_R, 0, -Math.sin(a) * ORBIT_R);
+        moonMesh2.lookAt(0, 0, 0);                       // 潮汐锁定:正面永远朝地球
+        moonMesh2.rotateY(Math.PI / 2);
+        const wp = new THREE.Vector3();
+        moonMesh2.getWorldPosition(wp);
+        moonLabel.position.set(wp.x, wp.y + 1.15, wp.z);
+        sightLine.geometry.setFromPoints([new THREE.Vector3(0, 0, 0), wp]);
+        sightLine.computeLineDistances();
+        // 地球自转(按模拟时刻的 UTC 时角)
+        const dayFrac = ((state.simTime / 86400000) % 1 + 1) % 1;
+        earthMesh.rotation.y = dayFrac * Math.PI * 2;
+        controls.update();
+        renderer.render(spaceScene, spaceCam);
     }
 }
-document.getElementById('prevMonth').addEventListener('click', () => {
-    currentDate.setMonth(currentDate.getMonth() - 1);
-    renderCalendar();
-});
-document.getElementById('nextMonth').addEventListener('click', () => {
-    currentDate.setMonth(currentDate.getMonth() + 1);
-    renderCalendar();
+
+/* ============================================================
+   6. 事件绑定
+   ============================================================ */
+function setView(v) {
+    state.view = v;
+    $('btnEarthView').classList.toggle('active', v === 'earth');
+    $('btnSpaceView').classList.toggle('active', v === 'space');
+    $('btnEarthView').setAttribute('aria-selected', v === 'earth');
+    $('btnSpaceView').setAttribute('aria-selected', v === 'space');
+    $('spaceHint').hidden = v !== 'space';
+    controls.enabled = v === 'space';
+}
+$('btnEarthView').addEventListener('click', () => setView('earth'));
+$('btnSpaceView').addEventListener('click', () => setView('space'));
+
+document.querySelectorAll('.chip.speed').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.chip.speed').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.speed = +btn.dataset.speed;
+    });
 });
 
-// 视图大小变化时重定位月球
-window.addEventListener('resize', () => positionMoon(currentDay));
+document.querySelectorAll('.chip.jump').forEach(btn => {
+    btn.addEventListener('click', () => {
+        jumpTo(findPhaseTime(state.simTime + 3600000, +btn.dataset.phase, +1));
+    });
+});
 
-// ---------- 启动 ----------
-createStars();
-createPhaseCards();
-renderCalendar();
-// 等布局完成再定位月球
-requestAnimationFrame(() => updateMoonPhase(15));
-animateWaves();
+$('btnToday').addEventListener('click', () => {
+    state.simTime = Date.now();
+    refreshLunation();
+    updateHud(true);
+});
+
+$('datePick').addEventListener('change', e => {
+    if (!e.target.value) return;
+    const [y, m, d] = e.target.value.split('-').map(Number);
+    jumpTo(new Date(y, m - 1, d, 20, 0).getTime());
+});
+
+const slider = $('lunationSlider');
+slider.addEventListener('input', () => {
+    state.dragging = true;
+    const frac = +slider.value / 1000;
+    state.simTime = state.lastNew + frac * (state.nextNew - state.lastNew);
+    updateHud(true);
+});
+slider.addEventListener('change', () => { state.dragging = false; });
+
+$('calPrev').addEventListener('click', () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); buildCalendar(); });
+$('calNext').addEventListener('click', () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); buildCalendar(); });
+
+/* ============================================================
+   启动
+   ============================================================ */
+refreshLunation();
+buildPhaseCards();
+buildCalendar();
+updateHud(true);
+resize();
+tick();
