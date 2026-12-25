@@ -11,6 +11,10 @@
 | ✨ 沙画艺术 | 小马宝莉主题沙画创作，多种沙画效果 | [sand_art/](sand_art/index.html) |
 | 🌙 月球观测台 | 真实三维月相运行模型：Meeus 天文算法 + three.js，实时月龄/地月距离、时间旅行、太空视角 | [moon_phases/](moon_phases/index.html) |
 
+| 🧮 数学小冒险 | 跟小松鼠在森林里边走边算 | [math_adventure/](math_adventure/index.html) |
+| 🦁 动物乐园 | 找到动物朋友并送它们回家 | [animal_park/](animal_park/index.html) |
+| 🦜 鹦鹉数学迷宫 | 五个越来越复杂的迷宫；答对个位数加减法打开数学门 | [parrot_maze/](parrot_maze/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
