@@ -17,6 +17,8 @@
 
 | 🏃 小小跑酷家 | 跳过箱子、低头躲树枝，挑战五个跑酷关卡 | [little_runner/](little_runner/index.html) |
 
+| 🐱 小猫的飞行旅行 | 带上便当和装备坐飞机探索六个地方，收集明信片与礼物 | [travel_kitty/](travel_kitty/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
