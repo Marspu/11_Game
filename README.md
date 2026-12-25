@@ -15,6 +15,8 @@
 | 🦁 动物乐园 | 找到动物朋友并送它们回家 | [animal_park/](animal_park/index.html) |
 | 🦜 鹦鹉数学迷宫 | 五个越来越复杂的迷宫；答对个位数加减法打开数学门 | [parrot_maze/](parrot_maze/index.html) |
 
+| 🏃 小小跑酷家 | 跳过箱子、低头躲树枝，挑战三个跑酷关卡 | [little_runner/](little_runner/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
