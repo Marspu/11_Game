@@ -27,6 +27,8 @@
 
 | 💎 三伙伴 · 世界寻宝旅行 | 切换领队移动、寻找宝石，探索七个新地点 | [world_treasure/](world_treasure/index.html) |
 
+| 🐱🌍 小猫的世界地图闯关 | 七关四十二题，认识大洲、海洋、国家、首都、名胜、板块，支持互动地图和自动存档 | [kitty_world_map/](kitty_world_map/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
