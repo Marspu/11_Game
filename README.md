@@ -23,6 +23,8 @@
 
 | 🦜🐧 小鹦鹉和小企鹅的旅行 | 一起探索七个旅行地点、寻找星星和收集合照 | [bird_buddies/](bird_buddies/index.html) |
 
+| 🦜🐧🐉 三个好朋友的飞龙旅行 | 三位伙伴飞行、探索七个新地理地点、回答问题并收集团队合照 | [dragon_friends/](dragon_friends/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
