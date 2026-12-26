@@ -8,6 +8,8 @@
 <script src="../assets/travel-film.js?v=1"></script>
 <script>
 "use strict";
+if(typeof filmScene!=="function"){window.filmScene=()=>false;window.modeledTone=(_c,_x,_y,_rx,_ry,color)=>color;}
+
 const $=id=>document.getElementById(id), places=[
 {n:"彩虹花田",icon:"🌷",gift:"彩虹花",vehicle:"火车",v:"🚂",sky:"#9ed9f6",horizon:"#fff1cb",land:"#83c297",spots:[[.23,.77],[.59,.59],[.83,.79]]},
 {n:"贝壳海湾",icon:"🐚",gift:"珍珠贝壳",vehicle:"小船",v:"⛵",sky:"#95d9f3",horizon:"#ebf9fa",land:"#6ecbcb",spots:[[.15,.74],[.52,.62],[.87,.77]]},
