@@ -8,7 +8,7 @@
 |------|------|------|
 | 🎨 颜色魔法学院 | 探索颜色混合的奥秘，学习光的魔法和颜料的魔法 | [color_mixing/](color_mixing/index.html) |
 | 🎹 键盘钢琴 | 用键盘弹奏美妙的音乐，支持自由弹奏和跟随演奏 | [piano/](piano/index.html) |
-| ✨ 沙画艺术 | 小马宝莉主题沙画创作，多种沙画效果 | [sand_art/](sand_art/index.html) |
+| ✨ 沙画艺术（保留原入口） | 小马宝莉主题沙画创作，多种沙画效果 | [sand_art/](sand_art/index.html) |
 | 🌙 月球观测台 | 真实三维月相运行模型：Meeus 天文算法 + three.js，实时月龄/地月距离、时间旅行、太空视角 | [moon_phases/](moon_phases/index.html) |
 
 | 🧮 数学小冒险 | 跟小松鼠在森林里边走边算 | [math_adventure/](math_adventure/index.html) |
@@ -24,6 +24,8 @@
 | 🦜🐧 小鹦鹉和小企鹅的旅行 | 一起探索七个旅行地点、寻找星星和收集合照 | [bird_buddies/](bird_buddies/index.html) |
 
 | 🦜🐧🐉 三个好朋友的飞龙旅行 | 三位伙伴飞行、探索七个新地理地点、回答问题并收集团队合照 | [dragon_friends/](dragon_friends/index.html) |
+
+| 💎 三伙伴 · 世界寻宝旅行 | 切换领队移动、寻找宝石，探索七个新地点 | [world_treasure/](world_treasure/index.html) |
 
 ## 🚀 快速开始
 
