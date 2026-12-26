@@ -19,6 +19,8 @@
 
 | 🐱 小猫的飞行旅行 | 带上便当和装备坐飞机探索六个地方，收集明信片与礼物 | [travel_kitty/](travel_kitty/index.html) |
 
+| ✈️ 小猫飞行员 · 天空大冒险 | 驾驶飞机发射星星，挑战五关坏猫小队与大队长 | [kitty_sky_patrol/](kitty_sky_patrol/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
