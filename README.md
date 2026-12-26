@@ -27,6 +27,8 @@
 
 | 💎 三伙伴 · 世界寻宝旅行 | 切换领队移动、寻找宝石，探索七个新地点 | [world_treasure/](world_treasure/index.html) |
 
+| 🦅 小老鹰的天空旅行 | 自由操控老鹰飞行，穿过星星光圈，探索七处天空景色 | [eagle_travel/](eagle_travel/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
