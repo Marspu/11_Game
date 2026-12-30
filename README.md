@@ -29,6 +29,8 @@
 
 | 🐱🌍 小猫的世界地图闯关 | 七关四十二题，认识大洲、海洋、国家、首都、名胜、板块，支持互动地图和自动存档 | [kitty_world_map/](kitty_world_map/index.html) |
 
+| 🐉🐧 小龙大战企鹅 | 五关冰火飞行挑战，融化企鹅冰晶、躲雪球、收集星星 | [dragon_penguin/](dragon_penguin/index.html) |
+
 ## 🚀 快速开始
 
 ### 本地运行
